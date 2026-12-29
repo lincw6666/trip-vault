@@ -1,0 +1,14 @@
+# 個人行程資料、離線地圖與打包壓縮檔（嚴禁上傳至公開 Git）
+raw_trip_data*.json
+raw_maps/
+*.csv
+*.zip
+dist/
+
+# 系統與暫存檔案
+.DS_Store
+Thumbs.db
+__pycache__/
+*.pyc
+.vscode/
+.idea/

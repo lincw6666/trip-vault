@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="default" />
+  <meta name="apple-mobile-web-app-title" content="旅遊 APP" />
+  <meta name="theme-color" content="#1d5c55" />
+  <title>旅遊 APP</title>
+  <link rel="manifest" href="./manifest.json" />
+  <link rel="icon" href="./assets/icon.svg" type="image/svg+xml" />
+  <link rel="apple-touch-icon" href="./assets/icon-180.png" />
+  <link rel="stylesheet" href="./css/style.css" />
+</head>
+<body>
+  <!-- Welcome / Multi-Trip Library Screen -->
+  <section id="libraryScreen" class="library-screen">
+    <div class="library-card">
+      <div class="library-brand">
+        <img class="library-icon" src="./assets/icon.svg" alt="" aria-hidden="true" />
+        <h1 class="library-title">旅遊 APP</h1>
+        <p class="library-desc">純淨全離線行程框架。請從手機匯入 <code>.zip</code> 行程壓縮檔，資料僅會保存在此裝置瀏覽器中。</p>
+      </div>
+
+      <button type="button" id="backToTripBtn" class="btn" hidden style="width:100%;">
+        ← 返回目前開啟的行程
+      </button>
+
+      <div id="tripLibrarySection" class="trip-library-section" hidden>
+        <div class="trip-list-header">
+          <span>已匯入的行程</span>
+          <span id="tripCountText" class="trip-count-pill">0</span>
+        </div>
+        <div id="tripLibraryList" class="trip-list"></div>
+      </div>
+
+      <div id="zipDropZone" class="dropzone">
+        <p class="dropzone-hint">點擊選擇壓縮檔，或將 <code>.zip</code> 拖曳至此處</p>
+        <label class="btn primary" style="width:100%;cursor:pointer;">
+          ＋ 匯入行程壓縮檔 (.zip)
+          <input type="file" id="zipImportInput" accept=".zip,application/zip,application/x-zip-compressed" hidden />
+        </label>
+        <p class="dropzone-sub">支援未加密或內層 AES-256-GCM 加密的 .zip（加密檔僅於匯入時輸入一次密碼解密）</p>
+      </div>
+
+      <p id="importError" class="import-error" hidden></p>
+
+      <button type="button" id="downloadSampleZipBtn" class="btn map-link" style="width:100%;">
+        下載空白範例 (.zip)
+      </button>
+
+      <details class="format-help">
+        <summary>
+          <span>壓縮檔格式說明</span>
+          <span>▾</span>
+        </summary>
+        <div class="format-help-body">
+          <pre class="format-tree">my_trip.zip
+├── trip.json              # 行程資料（含 meta、days、checklist 等）
+└── maps/                  # 選填：離線路線圖資料夾
+    └── sample_route.svg   # 支援 .svg / .png / .jpg / .webp</pre>
+          <p class="format-note">
+            在電腦上也可使用專案附的 <code>pack_trip.py</code> 將 JSON 與離線地圖打包成 <code>.zip</code>（可選加 <code>--encrypt</code> 啟用內層 AES-256-GCM 傳輸加密）；匯出時同樣支援選擇性加密。
+          </p>
+        </div>
+      </details>
+
+      <div class="library-footer">
+        <span id="libraryNetStatus">偵測連線狀態中...</span>
+        <span id="libraryVersionText">v2.0.0</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- Main Active Trip PWA Shell -->
+  <div id="appShell" hidden>
+    <header class="app-header">
+      <div class="header-inner">
+        <div class="top-bar">
+          <h1 class="app-title">
+            <span id="networkDot" class="offline-dot" title="連線狀態"></span>
+            <span id="headerTitleText">旅遊 APP</span>
+          </h1>
+          <div class="top-actions">
+            <button type="button" id="unplannedJumpBtn" class="chip-btn danger-pill" hidden>
+              <span class="q-circle">?</span>
+              <span id="unplannedCountText">0</span>
+            </button>
+            <button type="button" id="jumpTodayBtn" class="chip-btn accent-pill">跳至今日</button>
+            <button type="button" id="openLibraryBtn" class="chip-btn" title="開啟行程庫">
+              <svg class="icon" style="width:14px;height:14px;" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M22 19a2 2 0 0 1-2 2H4a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h5l2 3h9a2 2 0 0 1 2 2z"></path>
+              </svg>
+              行程庫
+            </button>
+          </div>
+        </div>
+
+        <div id="dayControlsWrap" class="day-controls">
+          <nav class="day-nav" aria-label="日期切換">
+            <button type="button" id="prevDayBtn" class="nav-arrow" aria-label="前一天">‹</button>
+            <div class="select-wrap">
+              <select id="daySelect" class="day-select" aria-label="選擇日期與出發城市"></select>
+              <span class="select-chevron">▼</span>
+            </div>
+            <button type="button" id="nextDayBtn" class="nav-arrow" aria-label="後一天">›</button>
+          </nav>
+          <div id="dayPills" class="day-pills" role="tablist" aria-label="快速切換天數"></div>
+        </div>
+      </div>
+    </header>
+
+    <main class="container">
+      <!-- Tab 1: Itinerary -->
+      <section id="tab-itinerary" class="tab-panel active">
+        <div id="dayMetaCard" class="day-meta-card"></div>
+        <div id="timeline" class="timeline" aria-live="polite"></div>
+      </section>
+
+      <!-- Tab 2: Checklist -->
+      <section id="tab-checklist" class="tab-panel"></section>
+
+      <!-- Tab 3: Notes & Offline Maps -->
+      <section id="tab-notes" class="tab-panel"></section>
+
+      <!-- Tab 4: Settings & Backup -->
+      <section id="tab-settings" class="tab-panel"></section>
+    </main>
+
+    <!-- Bottom Fixed Tab Bar -->
+    <nav class="bottom-tabs" aria-label="主分頁導覽">
+      <button type="button" class="tab-btn active" data-tab="itinerary">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <rect x="3" y="4" width="18" height="18" rx="2" ry="2"></rect>
+          <line x1="16" y1="2" x2="16" y2="6"></line>
+          <line x1="8" y1="2" x2="8" y2="6"></line>
+          <line x1="3" y1="10" x2="21" y2="10"></line>
+        </svg>
+        <span>行程</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="checklist">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <path d="M9 11l3 3L22 4"></path>
+          <path d="M21 12v7a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h11"></path>
+        </svg>
+        <span>清單</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="notes">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <polygon points="1 6 1 22 8 18 16 22 23 18 23 2 16 6 8 2 1 6"></polygon>
+          <line x1="8" y1="2" x2="8" y2="18"></line>
+          <line x1="16" y1="6" x2="16" y2="22"></line>
+        </svg>
+        <span>備忘與圖</span>
+      </button>
+      <button type="button" class="tab-btn" data-tab="settings">
+        <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+          <circle cx="12" cy="12" r="3"></circle>
+          <path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"></path>
+        </svg>
+        <span>設定備份</span>
+      </button>
+    </nav>
+  </div>
+
+  <!-- Spot / Restaurant Detail & Edit Dialog -->
+  <dialog id="spotDialog" aria-labelledby="spotDialogTitle">
+    <form method="dialog" class="dialog-shell" id="spotForm">
+      <div class="dialog-header">
+        <h2 class="dialog-title" id="spotDialogTitle">編輯景點 / 餐廳</h2>
+        <button type="button" class="close-btn" data-close="spotDialog" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div class="row-2">
+          <div class="field">
+            <label for="spotType">分類</label>
+            <select id="spotType">
+              <option value="spot">景點</option>
+              <option value="restaurant">美食 / 餐廳</option>
+              <option value="photo">攝影點</option>
+              <option value="transit">交通節點</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="spotTime">建議時段</label>
+            <input id="spotTime" type="text" placeholder="例：09:30 - 11:30" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="spotName">名稱</label>
+          <input id="spotName" type="text" required />
+        </div>
+        <div class="field">
+          <label for="spotSubtitle">當地原名 / 副標題（選填）</label>
+          <input id="spotSubtitle" type="text" placeholder="例：當地名稱或副標題" />
+        </div>
+        <div class="field">
+          <label for="spotAddress">地址</label>
+          <input id="spotAddress" type="text" placeholder="輸入地址" />
+        </div>
+        <div class="row-2">
+          <div class="field">
+            <label for="spotHours">營業時間</label>
+            <input id="spotHours" type="text" placeholder="例：09:00 - 17:00" />
+          </div>
+          <div class="field">
+            <label for="spotReservation">預訂狀態</label>
+            <input id="spotReservation" type="text" placeholder="免預訂 / 需預訂" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="spotNotes">備註</label>
+          <textarea id="spotNotes" placeholder="訂位細節、開放時間、注意事項..."></textarea>
+        </div>
+        <div class="row-2">
+          <button type="button" id="moveUpBtn" class="btn">↑ 往上移</button>
+          <button type="button" id="moveDownBtn" class="btn">↓ 往下移</button>
+        </div>
+        <div class="row-2">
+          <button type="button" id="dialogCopyAddrBtn" class="btn map-link">複製地址</button>
+          <a id="spotMapLink" class="btn map-link" target="_blank" rel="noopener noreferrer">開地圖 ↗</a>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" id="deleteSpotBtn" class="btn danger">刪除</button>
+        <button type="button" class="btn" data-close="spotDialog">取消</button>
+        <button type="submit" class="btn primary">儲存變更</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Add Spot / Restaurant Between Nodes Dialog -->
+  <dialog id="addDialog" aria-labelledby="addDialogTitle">
+    <form method="dialog" class="dialog-shell" id="addForm">
+      <div class="dialog-header">
+        <h2 class="dialog-title" id="addDialogTitle">在行程中間新增</h2>
+        <button type="button" class="close-btn" data-close="addDialog" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p style="margin:0;font-size:13px;color:var(--text-muted);">
+          插入後，前後兩段交通將自動標記為 <strong style="color:var(--danger);">紅色的 ?</strong> 並寫入行程資料，方便後續整理。
+        </p>
+        <div class="row-2">
+          <div class="field">
+            <label for="addType">分類</label>
+            <select id="addType">
+              <option value="restaurant">美食 / 餐廳</option>
+              <option value="spot">景點</option>
+              <option value="photo">攝影點</option>
+            </select>
+          </div>
+          <div class="field">
+            <label for="addTime">建議時段</label>
+            <input id="addTime" type="text" placeholder="例：12:00 - 13:15" />
+          </div>
+        </div>
+        <div class="field">
+          <label for="addName">名稱</label>
+          <input id="addName" type="text" required placeholder="輸入餐廳或景點名稱" />
+        </div>
+        <div class="field">
+          <label for="addAddress">地址</label>
+          <input id="addAddress" type="text" placeholder="待補充" />
+        </div>
+        <div class="field">
+          <label for="addHours">營業時間</label>
+          <input id="addHours" type="text" placeholder="例：11:30 - 14:30" />
+        </div>
+        <div class="field">
+          <label for="addNotes">備註</label>
+          <textarea id="addNotes" placeholder="必點餐點、建議停留時間或訂位備忘..."></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn" data-close="addDialog">取消</button>
+        <button type="submit" class="btn primary">插入行程</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Transit Leg Edit Dialog -->
+  <dialog id="legDialog" aria-labelledby="legDialogTitle">
+    <form method="dialog" class="dialog-shell" id="legForm">
+      <div class="dialog-header">
+        <h2 class="dialog-title" id="legDialogTitle">編輯此段交通</h2>
+        <button type="button" class="close-btn" data-close="legDialog" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div class="row-2">
+          <div class="field">
+            <label for="legMode">交通工具 / 路線</label>
+            <input id="legMode" type="text" placeholder="例：火車 / 地鐵 / 巴士 / 步行 / ?" required />
+          </div>
+          <div class="field">
+            <label for="legDuration">通行時間</label>
+            <input id="legDuration" type="text" placeholder="例：約 25 分 / ?" required />
+          </div>
+        </div>
+        <div class="field">
+          <label for="legTrainInfo">班次 / 發車頻率</label>
+          <input id="legTrainInfo" type="text" placeholder="例：每 15 分一班 / 10:00 發車" />
+        </div>
+        <div class="field">
+          <label for="legReservation">預訂 / 車資</label>
+          <input id="legReservation" type="text" placeholder="例：需預訂 / 免預訂 / 交通卡" />
+        </div>
+        <div class="field">
+          <label for="legNotes">轉乘備註</label>
+          <textarea id="legNotes" placeholder="出發站・抵達站與轉乘注意事項..."></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" id="markUnplannedBtn" class="btn danger">設為 ? 待規劃</button>
+        <button type="button" class="btn" data-close="legDialog">取消</button>
+        <button type="submit" class="btn primary">儲存交通</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Hotel Edit Dialog -->
+  <dialog id="hotelDialog" aria-labelledby="hotelDialogTitle">
+    <form method="dialog" class="dialog-shell" id="hotelForm">
+      <div class="dialog-header">
+        <h2 class="dialog-title" id="hotelDialogTitle">編輯旅館資訊</h2>
+        <button type="button" class="close-btn" data-close="hotelDialog" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <div class="field">
+          <label for="hotelName">旅館名稱</label>
+          <input id="hotelName" type="text" required />
+        </div>
+        <div class="field">
+          <label for="hotelAddress">地址 / 位置</label>
+          <input id="hotelAddress" type="text" />
+        </div>
+        <div class="field">
+          <label for="hotelNote">入住 / 退房與寄放行李備註</label>
+          <textarea id="hotelNote"></textarea>
+        </div>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn" data-close="hotelDialog">取消</button>
+        <button type="submit" class="btn primary">儲存旅館</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- One-time Decrypt Encrypted ZIP Dialog -->
+  <dialog id="decryptDialog" aria-labelledby="decryptDialogTitle">
+    <form method="dialog" class="dialog-shell" id="decryptForm">
+      <div class="dialog-header">
+        <h2 class="dialog-title" id="decryptDialogTitle">解密匯入行程壓縮檔</h2>
+        <button type="button" class="close-btn" data-close="decryptDialog" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p style="margin:0;font-size:13px;color:var(--text-muted);">
+          檔案：<strong id="decryptFileName" style="color:var(--text);"></strong><br>
+          此壓縮檔已使用內層 AES-256-GCM 加密保護傳輸，輸入一次密碼解密後將直接存入本機檢視。
+        </p>
+        <div class="field">
+          <label for="decryptPassword">解密密碼</label>
+          <div class="pw-row">
+            <input id="decryptPassword" type="password" autocomplete="off" placeholder="輸入壓縮檔密碼" required />
+            <button type="button" id="toggleDecryptPwBtn" class="pw-toggle" aria-label="顯示或隱藏密碼">
+              <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                <circle cx="12" cy="12" r="3"></circle>
+              </svg>
+            </button>
+          </div>
+        </div>
+        <p id="decryptError" class="import-error" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn" data-close="decryptDialog">取消</button>
+        <button type="submit" id="decryptSubmitBtn" class="btn primary">解密並匯入</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Export ZIP Options Dialog -->
+  <dialog id="exportDialog" aria-labelledby="exportDialogTitle">
+    <form method="dialog" class="dialog-shell" id="exportForm">
+      <div class="dialog-header">
+        <h2 class="dialog-title" id="exportDialogTitle">匯出行程壓縮檔 (.zip)</h2>
+        <button type="button" class="close-btn" data-close="exportDialog" aria-label="關閉">✕</button>
+      </div>
+      <div class="dialog-body">
+        <p style="margin:0;font-size:13px;color:var(--text-muted);">
+          行程：<strong id="exportTripTitle" style="color:var(--text);"></strong>
+        </p>
+        <label class="check-option-row">
+          <input id="exportEncryptToggle" type="checkbox" />
+          <span>啟用傳輸加密（內層 AES-256-GCM）</span>
+        </label>
+        <div id="exportPwFields" hidden style="display:flex;flex-direction:column;gap:10px;">
+          <div class="field">
+            <label for="exportPassword">設定加密密碼</label>
+            <div class="pw-row">
+              <input id="exportPassword" type="password" autocomplete="new-password" placeholder="輸入加密密碼" />
+              <button type="button" id="toggleExportPwBtn" class="pw-toggle" aria-label="顯示或隱藏密碼">
+                <svg class="icon" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+                  <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>
+                  <circle cx="12" cy="12" r="3"></circle>
+                </svg>
+              </button>
+            </div>
+          </div>
+          <div class="field">
+            <label for="exportPasswordConfirm">再次確認密碼</label>
+            <input id="exportPasswordConfirm" type="password" autocomplete="new-password" placeholder="再次輸入加密密碼" />
+          </div>
+        </div>
+        <p id="exportError" class="import-error" hidden></p>
+      </div>
+      <div class="dialog-footer">
+        <button type="button" class="btn" data-close="exportDialog">取消</button>
+        <button type="button" id="exportShareBtn" class="btn">分享 .zip</button>
+        <button type="submit" id="exportDownloadBtn" class="btn primary">下載 .zip</button>
+      </div>
+    </form>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="./js/zip.js"></script>
+  <script src="./js/storage.js"></script>
+  <script src="./js/app.js"></script>
+</body>
+</html>
